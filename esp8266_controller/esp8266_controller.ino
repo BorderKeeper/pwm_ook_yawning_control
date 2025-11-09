@@ -113,7 +113,65 @@ void handleRoot() {
   server->send(200, "text/html", message);
 }
 
-void handleNotFound() {
+String byteArrayFromInt(int input) {
+  if(input < 0 || input > 15) {
+    Serial.printf("Input: %d is outside <0,15> range\n", input);
+    return "0000";
+  }
+
+  String byteArr = "0000";
+
+  byteArr[3] = (input & 1) + '0';
+  byteArr[2] = ((input >> 1) & 1) + '0';
+  byteArr[1] = ((input >> 2) & 1) + '0';
+  byteArr[0] = ((input >> 3) & 1) + '0';
+
+  return byteArr;
+}
+
+void handleDynamic() {
+  String uri = server->uri();
+  Serial.println(uri);
+
+  if(uri.startsWith("/raise/")) {
+    String numStr = uri.substring(7);
+    int value = numStr.toInt();
+    String byteArray = byteArrayFromInt(value);
+
+    Serial.printf("Value = %d\n", value);
+
+    sendMessage(byteArray, CONST_17, ACTION_UP);
+
+    server->send(200, "text/plain", "OK");
+    return;
+  }
+
+  if(uri.startsWith("/lower/")) {
+    String numStr = uri.substring(7);
+    int value = numStr.toInt();
+    String byteArray = byteArrayFromInt(value);
+
+    Serial.printf("Value = %d\n", value);
+
+    sendMessage(byteArray, CONST_17, ACTION_DOWN);
+
+    server->send(200, "text/plain", "OK");
+    return;
+  }
+
+  if(uri.startsWith("/pause/")) {
+    String numStr = uri.substring(7);
+    int value = numStr.toInt();
+    String byteArray = byteArrayFromInt(value);
+
+    Serial.printf("Value = %d\n", value);
+
+    sendMessage(byteArray, CONST_17, ACTION_STOP);
+
+    server->send(200, "text/plain", "OK");
+    return;
+  }
+
   String message = "File Not Found\n\n";
   message += "URI: ";
   message += server->uri();
@@ -129,21 +187,36 @@ void handleNotFound() {
 }
 
 void handleLower() {
-  Serial.println(F("Sending DOWN..."));
-  sendMessage(ID4, CONST_17, ACTION_DOWN);
-  delay(2000);
+  Serial.println(F("Sending DOWN to ALL..."));
+
+  for(int i = 0; i <= 15; i++) {
+    String byteArray = byteArrayFromInt(i);
+
+    sendMessage(byteArray, CONST_17, ACTION_DOWN);
+    delay(50);
+  }
 }
 
 void handleRaise() {
-  Serial.println(F("Sending UP..."));
-  sendMessage(ID4, CONST_17, ACTION_UP);
-  delay(4000);
+  Serial.println(F("Sending UP to ALL..."));
+
+  for(int i = 0; i <= 15; i++) {
+    String byteArray = byteArrayFromInt(i);
+
+    sendMessage(byteArray, CONST_17, ACTION_UP);
+    delay(50);
+  }
 }
 
 void handlePause() {
-  Serial.println(F("Sending STOP..."));
-  sendMessage(ID4, CONST_17, ACTION_STOP);
-  delay(2000);
+  Serial.println(F("Sending STOP to ALL..."));
+
+  for(int i = 0; i <= 15; i++) {
+    String byteArray = byteArrayFromInt(i);
+    
+    sendMessage(byteArray, CONST_17, ACTION_STOP);
+    delay(50);
+  }
 }
 
 void setup() {
@@ -170,7 +243,7 @@ void setup() {
   server->on("/raise", handleRaise);
   server->on("/pause", handlePause);
   
-  server->onNotFound(handleNotFound);
+  server->onNotFound(handleDynamic);
 
   server->begin();
   Serial.println("HTTP server started");
