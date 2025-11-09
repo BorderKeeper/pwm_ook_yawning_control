@@ -6,6 +6,15 @@
 #include <SPI.h>
 #include <RadioLib.h>
 #include <ESP8266WiFi.h>
+#include <WiFiManager.h>          //https://github.com/tzapu/WiFiManager
+#include <ArduinoJson.h>          //https://github.com/bblanchon/ArduinoJson
+
+// ---------- WiFi Stuff ----------
+const char* config_ssid = "HONZUV_OVLADAC";
+const char* config_password = "lednicka7";
+
+WiFiClient espClient;
+std::unique_ptr<ESP8266WebServer> server;
 
 // ---------- Pin mapping (NodeMCU style) ----------
 static const uint8_t PIN_GDO0 = 4;   // D2 -> GDO0 (OOK data)
@@ -73,11 +82,6 @@ bool sendMessage(const String& id4, const String& const17, const String& action1
     return false;
   }
 
-  // Disable Wi-Fi for stable timing
-  WiFi.mode(WIFI_OFF);
-  WiFi.forceSleepBegin();
-  delay(1);
-
   int16_t st = radio.transmitDirectAsync();
   if (st != RADIOLIB_ERR_NONE) {
     Serial.printf("transmitDirectAsync failed: %d\n", st);
@@ -89,18 +93,93 @@ bool sendMessage(const String& id4, const String& const17, const String& action1
     sendPreambleAndTrailer();
     sendBitString(payload);
   }
-  sendPreambleAndTrailer()
+  sendPreambleAndTrailer();
   interrupts();
 
   radio.packetMode();
-  WiFi.forceSleepWake();
   delay(1);
   return true;
+}
+
+void handleRoot() {
+  String lower_url = "http://" + WiFi.localIP().toString() + "/lower";
+  String raise_url = "http://" + WiFi.localIP().toString() + "/raise";
+  String pause_url = "http://" + WiFi.localIP().toString() + "/pause";
+  String message = "<html><body>\n\n";
+  message += "To lower all <a href='" + lower_url + "' location='blank'>LOWER</a>\n";
+  message += "To raise all <a href='" + raise_url + "' location='blank'>RAISE</a>\n";
+  message += "To pause all <a href='" + pause_url + "' location='blank'>PAUSE</a>\n";
+  message += "</body></html>";
+  server->send(200, "text/html", message);
+}
+
+void handleNotFound() {
+  String message = "File Not Found\n\n";
+  message += "URI: ";
+  message += server->uri();
+  message += "\nMethod: ";
+  message += (server->method() == HTTP_GET) ? "GET" : "POST";
+  message += "\nArguments: ";
+  message += server->args();
+  message += "\n";
+  for (uint8_t i = 0; i < server->args(); i++) {
+    message += " " + server->argName(i) + ": " + server->arg(i) + "\n";
+  }
+  server->send(404, "text/plain", message);
+}
+
+void handleLower() {
+  Serial.println(F("Sending DOWN..."));
+  sendMessage(ID4, CONST_17, ACTION_DOWN);
+  delay(2000);
+}
+
+void handleRaise() {
+  Serial.println(F("Sending UP..."));
+  sendMessage(ID4, CONST_17, ACTION_UP);
+  delay(4000);
+}
+
+void handlePause() {
+  Serial.println(F("Sending STOP..."));
+  sendMessage(ID4, CONST_17, ACTION_STOP);
+  delay(2000);
 }
 
 void setup() {
   Serial.begin(115200);
   delay(50);
+
+  Serial.println(F("Starting WiFi"));
+
+  WiFiManager wifiManager;
+
+  if (!wifiManager.autoConnect(config_ssid,config_password)) {
+    Serial.println("failed to connect and hit timeout");
+    delay(3000);
+    //reset and try again, or maybe put it to deep sleep
+    ESP.reset();
+    delay(5000);
+  }  
+
+  Serial.println(F("WiFI Connected"));
+  server.reset(new ESP8266WebServer(WiFi.localIP(), 80));
+
+  server->on("/", handleRoot);
+  server->on("/lower", handleLower);
+  server->on("/raise", handleRaise);
+  server->on("/pause", handlePause);
+  
+  server->onNotFound(handleNotFound);
+
+  server->begin();
+  Serial.println("HTTP server started");
+
+  WiFi.softAPdisconnect(true);
+
+  Serial.println("Local IP:");
+  Serial.println(WiFi.localIP());  
+
   Serial.println(F("ESP8266 CC1101 OOK direct TX"));
 
   SPI.begin();
@@ -119,15 +198,5 @@ void setup() {
 }
 
 void loop() {
-  Serial.println(F("Sending DOWN..."));
-  sendMessage(ID4, CONST_17, ACTION_DOWN);
-  delay(2000);
-
-  Serial.println(F("Sending STOP..."));
-  sendMessage(ID4, CONST_17, ACTION_STOP);
-  delay(2000);
-
-  Serial.println(F("Sending UP..."));
-  sendMessage(ID4, CONST_17, ACTION_UP);
-  delay(4000);
+  server->handleClient();
 }
