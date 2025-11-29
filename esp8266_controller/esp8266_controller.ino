@@ -34,10 +34,14 @@ const uint32_t GAP_LOW_US    = 750;
 
 // ---------- Frame parts ----------
 const char* CONST_17 = "00001001110011111";
-const char* ACTION_DOWN = "00000001101111010";
-const char* ACTION_STOP = "00000011101111110";
-const char* ACTION_UP   = "10000010001111100";
+const char* ACTION_DOWN = "10";
+const char* ACTION_STOP = "10";
+const char* ACTION_UP   = "00";
 const char* ID4         = "0101";  // your ID
+
+const uint32_t BASE_UP = 346;
+const uint32_t BASE_DOWN = 217;
+const uint32_t BASE_STOP = 474;
 
 // ---------- Low-level GPIO toggle helpers ----------
 inline void gpioHigh(uint8_t pin) {
@@ -75,8 +79,12 @@ void sendBitString(const String& bits) {
   }
 }
 
-bool sendMessage(const String& id4, const String& const17, const String& action17, int repeats = 3) {
-  String payload = "000" + id4 + const17 + action17;
+bool sendMessage(const int base, const int idx, const String& const17, const String& action2, int repeats = 3) {
+  String idxCounter = byteArrayFromInt9bit(base + idx);
+
+  String byteArray = byteArrayFromInt(idx);
+
+  String payload = "000" + byteArray + const17 + "000000" + idxCounter + action2;
   if (payload.length() != 41) {
     Serial.printf("Bad length: %d bits\n", payload.length());
     return false;
@@ -129,6 +137,21 @@ String byteArrayFromInt(int input) {
   return byteArr;
 }
 
+String byteArrayFromInt9bit(int input) {
+  if (input < 0 || input > 511) {
+    Serial.printf("Input: %d is outside <0,511> range\n", input);
+    return "000000000";
+  }
+
+  String byteArr = "000000000";  // 9 bits
+
+  for (int i = 0; i < 9; i++) {
+    byteArr[8 - i] = ((input >> i) & 1) + '0';
+  }
+
+  return byteArr;
+}
+
 void handleDynamic() {
   String uri = server->uri();
   Serial.println(uri);
@@ -136,11 +159,14 @@ void handleDynamic() {
   if(uri.startsWith("/raise/")) {
     String numStr = uri.substring(7);
     int value = numStr.toInt();
-    String byteArray = byteArrayFromInt(value);
 
     Serial.printf("Value = %d\n", value);
 
-    sendMessage(byteArray, CONST_17, ACTION_UP);
+    if(value == 1) {
+      sendMessage(BASE_DOWN, value, CONST_17, ACTION_DOWN);
+    } else {
+      sendMessage(BASE_UP, value, CONST_17, ACTION_UP);
+    }
 
     server->send(200, "text/plain", "OK");
     return;
@@ -149,11 +175,14 @@ void handleDynamic() {
   if(uri.startsWith("/lower/")) {
     String numStr = uri.substring(7);
     int value = numStr.toInt();
-    String byteArray = byteArrayFromInt(value);
 
     Serial.printf("Value = %d\n", value);
 
-    sendMessage(byteArray, CONST_17, ACTION_DOWN);
+    if(value == 1) {
+      sendMessage(BASE_UP, value, CONST_17, ACTION_UP);
+    } else {
+      sendMessage(BASE_DOWN, value, CONST_17, ACTION_DOWN);
+    }
 
     server->send(200, "text/plain", "OK");
     return;
@@ -162,11 +191,10 @@ void handleDynamic() {
   if(uri.startsWith("/pause/")) {
     String numStr = uri.substring(7);
     int value = numStr.toInt();
-    String byteArray = byteArrayFromInt(value);
 
     Serial.printf("Value = %d\n", value);
 
-    sendMessage(byteArray, CONST_17, ACTION_STOP);
+    sendMessage(BASE_STOP, value, CONST_17, ACTION_STOP);
 
     server->send(200, "text/plain", "OK");
     return;
@@ -190,33 +218,42 @@ void handleLower() {
   Serial.println(F("Sending DOWN to ALL..."));
 
   for(int i = 0; i <= 15; i++) {
-    String byteArray = byteArrayFromInt(i);
+    if(i == 1) {
+      sendMessage(BASE_UP, i, CONST_17, ACTION_UP);
+    } else {
+      sendMessage(BASE_DOWN, i, CONST_17, ACTION_DOWN);
+    }
 
-    sendMessage(byteArray, CONST_17, ACTION_DOWN);
     delay(50);
   }
+
+  server->send(200, "text/plain", "OK");
 }
 
 void handleRaise() {
   Serial.println(F("Sending UP to ALL..."));
 
   for(int i = 0; i <= 15; i++) {
-    String byteArray = byteArrayFromInt(i);
-
-    sendMessage(byteArray, CONST_17, ACTION_UP);
+    if(i == 1) {
+      sendMessage(BASE_DOWN, i, CONST_17, ACTION_DOWN);
+    } else {
+      sendMessage(BASE_UP, i, CONST_17, ACTION_UP);
+    }
     delay(50);
   }
+
+  server->send(200, "text/plain", "OK");
 }
 
 void handlePause() {
   Serial.println(F("Sending STOP to ALL..."));
 
   for(int i = 0; i <= 15; i++) {
-    String byteArray = byteArrayFromInt(i);
-    
-    sendMessage(byteArray, CONST_17, ACTION_STOP);
+    sendMessage(BASE_STOP, i, CONST_17, ACTION_STOP);
     delay(50);
   }
+
+  server->send(200, "text/plain", "OK");
 }
 
 void setup() {
